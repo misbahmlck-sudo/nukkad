@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en-IN" data-ad-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0C3B2E">
+<title>NUKKAD Admin</title>
+<meta name="description" content="Back office for the NUKKAD store.">
+<!-- A back office must never be indexed, and must never be reached by a
+     search crawler even if someone links to it. -->
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="same-origin">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230C3B2E'/%3E%3Cpath d='M8 24V8h4l8 10V8h4v16h-4L12 14v10z' fill='%23FFB703'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../assets/css/admin.css">
+</head>
+<body class="adm">
+<a class="ad-skip" href="#adBody">Skip to content</a>
+
+<!-- ============ authentication ============
+     The login screen and the panel are two states of one document. The shell
+     below stays hidden until a session is verified, so no admin markup is ever
+     built for a visitor who is not signed in. -->
+<div id="adAuth" hidden></div>
+
+<!-- ============ panel shell ============ -->
+<div class="ad" id="adShell" hidden>
+
+  <aside class="ad__side" id="adSide" aria-label="Admin sections">
+    <div class="ad__brand">
+      <span class="ad__logo" id="adLogo" aria-hidden="true"></span>
+      <span class="ad__bname">
+        <b id="adBrandName">NUKKAD</b>
+        <span>Admin</span>
+      </span>
+    </div>
+
+    <!-- Nav is built by admin-shell.js: entries are filtered by the signed-in
+         role's permissions, and several carry live counts. -->
+    <nav class="ad__nav" id="adNav"></nav>
+
+    <div class="ad__sfoot">
+      <button class="ad__me" id="adMe" type="button" aria-haspopup="dialog">
+        <span class="ad__av" id="adAvatar" aria-hidden="true">··</span>
+        <span class="ad__meta">
+          <b id="adMeName">—</b>
+          <span id="adMeRole">—</span>
+        </span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="ad__main">
+    <header class="ad__top">
+      <button class="ad__ic" id="adBurger" type="button" aria-label="Open admin menu" aria-expanded="false" aria-controls="adSide"></button>
+      <button class="ad__ic" id="adCollapse" type="button" aria-label="Collapse sidebar" aria-pressed="false"></button>
+
+      <p class="ad__crumb" id="adCrumb"><b>Dashboard</b></p>
+      <span class="ad__spacer"></span>
+
+      <!-- Searches products, orders and customers at once, debounced. -->
+      <div class="ad__gsearch" id="adSearchWrap">
+        <label class="ad-sr" for="adSearch">Search the store</label>
+        <input type="search" id="adSearch" placeholder="Search products, orders, customers" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="adSearchRes">
+        <div class="ad__gres" id="adSearchRes" role="listbox" aria-label="Search results" hidden></div>
+      </div>
+
+      <button class="ad__ic" id="adSearchToggle" type="button" aria-label="Search" aria-expanded="false"></button>
+      <button class="ad__ic" id="adPreview" type="button" aria-label="Preview store" title="Preview store"></button>
+      <button class="ad__ic" id="adTheme" type="button" aria-label="Switch to dark mode" aria-pressed="false"></button>
+      <button class="ad__ic" id="adBell" type="button" aria-label="Alerts" aria-haspopup="dialog"></button>
+    </header>
+
+    <main class="ad__body" id="adBody" tabindex="-1"></main>
+  </div>
+</div>
+
+<!-- ============ review bar ============
+     Edit -> Save draft -> Preview -> Publish, present on every screen so the
+     state of unpublished work is never a surprise. -->
+<div class="rev" id="adRev" role="region" aria-label="Draft status" hidden>
+  <span class="rev__st">
+    <span class="rev__dot" aria-hidden="true"></span>
+    <span class="rev__tx">
+      <b id="adRevTitle">Everything is published</b>
+      <span id="adRevSub">The live store matches your draft.</span>
+    </span>
+  </span>
+  <span class="rev__a">
+    <button class="abtn abtn--sm abtn--ghost" type="button" data-rev="discard">Discard</button>
+    <button class="abtn abtn--sm" type="button" data-rev="save">Save draft</button>
+    <button class="abtn abtn--sm" type="button" data-rev="preview">Preview</button>
+    <button class="abtn abtn--sm abtn--pri" type="button" data-rev="publish">Publish</button>
+  </span>
+</div>
+
+<!-- ============ overlay hosts ============ -->
+<div class="ascrim" id="adScrim" hidden></div>
+<div id="adModalHost"></div>
+<div id="adDrawerHost"></div>
+<div class="atoasts" id="adToasts" role="status" aria-live="polite"></div>
+
+<!-- Invoices render here and everything else is hidden at print time. A popup
+     window would have no document to write to when the panel is opened from
+     file://, which is exactly where this project runs. -->
+<div id="adPrint" class="aprint" aria-hidden="true"></div>
+
+<noscript>
+  <p style="padding:24px;font:15px/1.6 system-ui">The admin panel needs JavaScript. The
+  storefront works without it for browsing, but editing the store does not.</p>
+</noscript>
+
+<!-- Same order as the storefront: data.js generates the catalogue, cms.js folds
+     saved edits over it, store.js indexes the result. The admin then reads the
+     draft document through NK_CMS rather than keeping a second copy. -->
+<!-- Same bridge as the storefront, so the panel and the shop are pointed at one
+     database. This is the whole of "make sure they use the same Firebase". -->
+<script type="module" src="../assets/js/firebase.js"></script>
+<script src="../assets/js/data.js" defer></script>
+<script src="../assets/js/imagery.js" defer></script>
+<script src="../assets/js/cms.js" defer></script>
+<script src="../assets/js/store.js" defer></script>
+<script src="../assets/js/admin-ui.js" defer></script>
+<script src="../assets/js/admin-shell.js" defer></script>
+<script src="../assets/js/admin-dash.js" defer></script>
+<script src="../assets/js/admin-products.js" defer></script>
+<script src="../assets/js/admin-orders.js" defer></script>
+<script src="../assets/js/admin-theme.js" defer></script>
+<script src="../assets/js/admin-settings.js" defer></script>
+<script src="../assets/js/admin-app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,167 @@
+{
+  // ==========================================================================
+  // NUKKAD — Firebase Realtime Database security rules
+  //
+  // (Firebase RTDB rules accept // and /* */ comments even though the file ends
+  //  in .json; the CLI/console strip them on deploy.)
+  //
+  // WHAT THIS FILE FIXES
+  //   firebase-config.js says the database is protected by database.rules.json,
+  //   but the file did not exist. Without it the project runs on Firebase's
+  //   default test-mode rules, under which anyone holding the (public) Web API
+  //   key can read and write the ENTIRE database — every order, customer,
+  //   review and staff record. These rules replace that with default-deny at
+  //   the root, so only the five branches the app actually uses are reachable.
+  //
+  // THE HARD LIMIT — READ THIS BEFORE TRUSTING THESE RULES
+  //   This app has NO Firebase Authentication. Shoppers are anonymous (a device
+  //   id in localStorage) and admins are verified client-side (PBKDF2 hash in
+  //   localStorage), so to these rules EVERY caller is the same unauthenticated
+  //   principal. RTDB rules can only decide by identity (`auth`) or by data
+  //   shape (`newData`). With no `auth`, they CANNOT tell an admin from a
+  //   shopper from an attacker, so they CANNOT enforce confidentiality or
+  //   authorization. The five branches below are therefore read+write for
+  //   everyone — exactly what the running app needs, and no more restrictive
+  //   than that without breaking it.
+  //
+  //   Concretely, these rules DO NOT stop someone with the API key from reading
+  //   all orders/customers, or from reading the admin password hashes at
+  //   cms/staff (see FIREBASE-SECURITY.md). Read rules cascade: once cms is
+  //   readable, everything under it is too, and the app reads the whole cms
+  //   branch on load — including on the customer storefront. Hiding the hashes
+  //   requires Firebase Auth, not a rule tweak.
+  //
+  // WHAT THESE RULES DO BUY YOU
+  //   * Default-deny root: writes/reads to any path other than the five known
+  //     branches are refused (an attacker can't dump junk into /new-path or
+  //     read the database root wholesale).
+  //   * A documented, version-controlled baseline instead of silent test-mode.
+  //   * A ready-to-enable hardened ruleset (bottom of file) for when Firebase
+  //     Auth is added — the real fix.
+  //
+  // NOT VERIFIABLE HERE
+  //   RTDB rules run on Google's servers. This project was validated in an
+  //   offline sandbox with no network egress and no Firebase emulator (needs
+  //   Java), so these rules were NOT executed. Before deploying, paste them
+  //   into the Firebase console -> Realtime Database -> Rules -> Rules
+  //   Playground and confirm a representative read/write on each branch.
+  // ==========================================================================
+  "rules": {
+
+    // Root is closed. Any path not named below is denied for both read and
+    // write. (RTDB already denies unmatched paths; stating it is intent, and
+    // it also blocks reading/writing the database root itself.)
+    ".read": false,
+    ".write": false,
+
+    // -- cms -----------------------------------------------------------------
+    // Shared source of truth: site config (published/draft), staff, themes,
+    // customers, order metadata, activity. The admin writes it; BOTH the admin
+    // and the customer storefront read the whole branch on load to stay in
+    // sync. Wide open because, without Auth, the rules cannot separate the two
+    // readers. NOTE: cms/staff holds admin salt+hash — world-readable here.
+    // See FIREBASE-SECURITY.md.
+    "cms": {
+      ".read": true,
+      ".write": true
+    },
+
+    // -- orders --------------------------------------------------------------
+    // Shoppers push new orders; the admin updates status. The storefront also
+    // reads the whole branch for cross-device order history. World-readable
+    // customer PII (name/phone/address) is a direct consequence of no Auth.
+    "orders": {
+      ".read": true,
+      ".write": true
+    },
+
+    // -- reviews -------------------------------------------------------------
+    // Pushed under reviews/<productId>; read whole for product pages.
+    "reviews": {
+      ".read": true,
+      ".write": true
+    },
+
+    // -- activity ------------------------------------------------------------
+    // Append-only admin audit log (push). Read by the admin activity screen.
+    "activity": {
+      ".read": true,
+      ".write": true
+    },
+
+    // -- shoppers ------------------------------------------------------------
+    // Per-device basket/wishlist under shoppers/<deviceId>. The device writes
+    // its own node; the admin customers screen reads all of them.
+    "shoppers": {
+      ".read": true,
+      ".write": true
+    }
+  }
+
+  // ==========================================================================
+  // HARDENED RULESET — enable ONLY after adding Firebase Authentication.
+  // This is the real fix for the confidentiality/authorization gap. It assumes:
+  //   * shoppers sign in with Firebase Anonymous Auth (so `auth.uid` exists and
+  //     `shoppers/<uid>` replaces the localStorage device id);
+  //   * admins sign in with Firebase Auth and carry a custom claim `admin:true`
+  //     (set server-side / via the Admin SDK), so staff and full order/customer
+  //     reads can be gated behind it.
+  // Replace the "rules" object above with the version below, then re-test in the
+  // Rules Playground. (Kept in a comment so this file stays valid to deploy now.)
+  //
+  // "rules": {
+  //   ".read": false,
+  //   ".write": false,
+  //
+  //   "cms": {
+  //     // Published site config is public (the storefront needs it, signed in
+  //     // or not); everything else under cms requires an admin.
+  //     "published": { ".read": true, ".write": "auth.token.admin === true" },
+  //     "draft":     { ".read": "auth.token.admin === true", ".write": "auth.token.admin === true" },
+  //     "staff":     { ".read": "auth.token.admin === true", ".write": "auth.token.admin === true" },
+  //     "themes":    { ".read": true, ".write": "auth.token.admin === true" },
+  //     "customers": { ".read": "auth.token.admin === true", ".write": "auth.token.admin === true" },
+  //     "orderMeta": { ".read": "auth.token.admin === true", ".write": "auth.token.admin === true" },
+  //     "$other":    { ".read": "auth.token.admin === true", ".write": "auth.token.admin === true" }
+  //   },
+  //
+  //   "orders": {
+  //     // Only admins can list every order. A shopper may create an order and
+  //     // read back the ones stamped with their own uid.
+  //     ".read": "auth.token.admin === true",
+  //     "$orderId": {
+  //       ".read": "auth.token.admin === true || (auth != null && data.child('uid').val() === auth.uid)",
+  //       ".write": "auth.token.admin === true || (auth != null && newData.child('uid').val() === auth.uid)",
+  //       ".validate": "newData.hasChildren(['id','status','total'])"
+  //     }
+  //   },
+  //
+  //   "reviews": {
+  //     ".read": true,
+  //     "$productId": {
+  //       "$reviewId": {
+  //         ".write": "auth != null && (!data.exists() || auth.token.admin === true)",
+  //         ".validate": "newData.hasChildren(['stars']) && newData.child('stars').isNumber() && newData.child('stars').val() >= 1 && newData.child('stars').val() <= 5"
+  //       }
+  //     }
+  //   },
+  //
+  //   "activity": {
+  //     ".read": "auth.token.admin === true",
+  //     "$entryId": {
+  //       // Append-only: an existing entry cannot be edited or deleted.
+  //       ".write": "auth.token.admin === true && !data.exists()",
+  //       ".validate": "newData.hasChildren(['action'])"
+  //     }
+  //   },
+  //
+  //   "shoppers": {
+  //     ".read": "auth.token.admin === true",
+  //     "$device": {
+  //       ".read": "auth != null && $device === auth.uid",
+  //       ".write": "auth != null && $device === auth.uid"
+  //     }
+  //   }
+  // }
+  // ==========================================================================
+}
